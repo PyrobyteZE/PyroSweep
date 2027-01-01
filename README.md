@@ -1,15 +1,31 @@
 # PyroSweep
 
-Android app that finds and uninstalls ad-spamming junk apps: fake PDF readers,
-"virus cleaners", and apps whose names start with `#`.
-
-- Lists suspicious apps, newest first, with the reasons each was flagged
-- Pre-ticks the likely junk; you choose what goes
-- Android asks you to confirm every uninstall
-- No internet permission, no ads, no third-party libraries
-- Android 6.0 and newer
+Removes ad-spamming junk apps from Android phones: fake PDF readers, "virus cleaners",
+apps whose names start with `#`, blank names, and apps posing as system apps.
+No root. MIT licensed.
 
 Detection goes by app names and warning signs, so check the list before uninstalling.
+
+## USB tool: clean a phone from a computer
+
+Removes everything you tick after one confirmation. Nothing is installed on the phone.
+
+You need Python 3.7+, `adb` (Android platform-tools), and `PyroSweep.apk` from the
+releases page in the same folder as `pyrosweep.py`.
+
+1. On the phone: Settings > About phone > tap **Build number** 7 times, then
+   Settings > Developer options > turn on **USB debugging**
+2. Plug it in and tap **Allow** on the phone
+3. Run `./pyrosweep.py` (or `./pyrosweep.py --list` to only look)
+4. When finished, turn USB debugging off again
+
+Device admin apps must be turned off in Settings first; the tool tells you when.
+
+## Phone app: without a computer
+
+Install `PyroSweep.apk` (Android 6.0 and newer). It finds the same apps, but Android asks
+about each uninstall. It has search, tick/untick all, dark mode, and a keep list
+(long-press an app). No internet permission, no ads, no third-party libraries.
 
 ## Build
 

@@ -7,7 +7,7 @@
     <application android:label="PyroSweep" android:icon="@drawable/icon"
         android:allowBackup="false" android:theme="@style/AppTheme">
         <activity android:name=".MainActivity" android:exported="true"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

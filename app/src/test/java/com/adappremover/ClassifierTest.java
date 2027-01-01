@@ -30,6 +30,13 @@ public class ClassifierTest {
         assertTrue(check("\u200B #Photos", "com.x.y", PLAY, false).preselect());
         assertFalse(check("Learn C#", "com.x.y", PLAY, false).flagged());
     }
+    @Test public void blankAndFakeSystemNamesArePreselected() {
+        assertTrue(check(" \u200B", "com.x.y", PLAY, false).preselect());
+        assertTrue(check("\u3164", "com.x.y", PLAY, false).preselect());
+        assertTrue(check("Settings", "com.x.y", PLAY, false).preselect());
+        assertFalse(check("Google Play services", "com.google.android.gms", PLAY, false).flagged());
+        assertFalse(check("X", "com.x.y", PLAY, false).flagged());
+    }
     @Test public void ordinaryAppsIgnored() {
         assertFalse(check("WhatsApp", "com.whatsapp", PLAY, true).flagged());
         assertFalse(check("Chess", "org.chess", null, false).flagged());

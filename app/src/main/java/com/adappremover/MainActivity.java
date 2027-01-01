@@ -1,29 +1,27 @@
 package com.adappremover;
 
-import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.admin.DevicePolicyManager;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
-import android.content.pm.ApplicationInfo;
-import android.content.pm.PackageInfo;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
-import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.accessibility.AccessibilityManager;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -33,22 +31,26 @@ import android.widget.Toast;
 import java.text.DateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 public class MainActivity extends Activity {
     private static final int REQ_UNINSTALL = 1;
 
     private static final class Row {
-        String pkg, label;
-        Drawable icon;
-        long installed;
-        boolean admin;
-        Classifier.Result result;
+        final Scanner.App app;
+        final String pkg, label;
+        final Drawable icon;
+        boolean kept;
+        Row(Scanner.App a, Drawable icon, boolean kept) {
+            app = a; pkg = a.info.pkg; label = a.info.label;
+            this.icon = icon; this.kept = kept;
+        }
+        boolean flagged() { return !kept && app.result.flagged(); }
+        boolean preselect() { return !kept && app.result.preselect(); }
     }
 
     private final List<Row> all = new ArrayList<>();
@@ -57,14 +59,21 @@ public class MainActivity extends Activity {
     private final ArrayDeque<Row> queue = new ArrayDeque<>();
     private Row current;
     private int removed;
+    private String query = "";
+    private SharedPreferences prefs;
     private boolean showAll, firstScan = true;
     private int scanId;
     private TextView status;
-    private Button remove;
+    private Button remove, tick;
     private final Adapter adapter = new Adapter();
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        prefs = getSharedPreferences("prefs", MODE_PRIVATE);
+        if (state != null && state.getStringArrayList("selected") != null) {
+            selected.addAll(state.getStringArrayList("selected"));
+            firstScan = false; // don't re-tick what the user already unticked
+        }
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setFitsSystemWindows(true);
@@ -72,7 +81,7 @@ public class MainActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("PyroSweep");
         title.setTextSize(24);
-        title.setTextColor(Color.BLACK);
+        title.setTextColor(textColor());
         title.setPadding(dp(16), dp(16), dp(16), 0);
         root.addView(title);
 
@@ -88,6 +97,27 @@ public class MainActivity extends Activity {
         tp.leftMargin = dp(12);
         root.addView(toggle, tp);
 
+        EditText search = new EditText(this);
+        search.setHint("Search all apps");
+        search.setSingleLine(true);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                query = s.toString().trim().toLowerCase(Locale.ROOT);
+                refresh();
+            }
+        });
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, dp(48));
+        sp.setMargins(dp(12), 0, dp(12), 0);
+        root.addView(search, sp);
+
+        LinearLayout bar = new LinearLayout(this);
+        tick = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        tick.setOnClickListener(v -> tickAll());
+        bar.addView(tick, new LinearLayout.LayoutParams(0, dp(48), 1));
+        root.addView(bar);
+
         ListView list = new ListView(this);
         list.setAdapter(adapter);
         list.setOnItemClickListener((p, v, pos, id) -> {
@@ -95,6 +125,11 @@ public class MainActivity extends Activity {
             if (!selected.remove(pkg)) selected.add(pkg);
             refresh();
         });
+        list.setOnItemLongClickListener((p, v, pos, id) -> {
+            rowMenu(shown.get(pos));
+            return true;
+        });
+        root.setFocusableInTouchMode(true); // keep the keyboard closed until search is tapped
         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
 
         remove = new Button(this);
@@ -106,6 +141,11 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (!firstScan) out.putStringArrayList("selected", new ArrayList<>(selected));
+    }
+
     @Override protected void onResume() {
         super.onResume();
         if (current == null) scan();
@@ -113,7 +153,7 @@ public class MainActivity extends Activity {
 
     private void scan() {
         final int id = ++scanId;
-        if (firstScan) status.setText("Scanning…");
+        if (all.isEmpty()) status.setText("Scanning…");
         remove.setEnabled(false);
         new Thread(() -> {
             List<Row> found = loadApps();
@@ -124,7 +164,7 @@ public class MainActivity extends Activity {
                 Set<String> present = new HashSet<>();
                 for (Row r : all) {
                     present.add(r.pkg);
-                    if (firstScan && r.result.preselect()) selected.add(r.pkg);
+                    if (firstScan && r.preselect()) selected.add(r.pkg);
                 }
                 selected.retainAll(present);
                 firstScan = false;
@@ -134,76 +174,65 @@ public class MainActivity extends Activity {
     }
 
     private List<Row> loadApps() {
-        PackageManager pm = getPackageManager();
         Set<String> admins = new HashSet<>();
         List<ComponentName> active =
                 ((DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE)).getActiveAdmins();
         if (active != null) for (ComponentName c : active) admins.add(c.getPackageName());
-
-        Set<String> access = new HashSet<>();
-        for (AccessibilityServiceInfo s :
-                ((AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE))
-                        .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK))
-            access.add(s.getResolveInfo().serviceInfo.packageName);
-
-        Set<String> launchable = new HashSet<>();
-        for (ResolveInfo ri : pm.queryIntentActivities(
-                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0))
-            launchable.add(ri.activityInfo.packageName);
-
+        Set<String> kept = prefs.getStringSet("keep", new HashSet<>());
         List<Row> out = new ArrayList<>();
-        for (PackageInfo p : pm.getInstalledPackages(PackageManager.GET_PERMISSIONS)) {
-            ApplicationInfo ai = p.applicationInfo;
-            if (ai == null || (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0
-                    || p.packageName.equals(getPackageName())) continue;
-            Classifier.Info i = new Classifier.Info();
-            i.pkg = p.packageName;
-            i.label = String.valueOf(pm.getApplicationLabel(ai));
-            i.installer = installer(pm, p.packageName);
-            i.overlay = p.requestedPermissions != null && Arrays.asList(p.requestedPermissions)
-                    .contains("android.permission.SYSTEM_ALERT_WINDOW");
-            i.hiddenIcon = !launchable.contains(p.packageName);
-            i.admin = admins.contains(p.packageName);
-            i.accessibility = access.contains(p.packageName);
-
-            Row r = new Row();
-            r.pkg = i.pkg;
-            r.label = i.label;
-            r.icon = pm.getApplicationIcon(ai);
-            r.installed = p.firstInstallTime;
-            r.admin = i.admin;
-            r.result = Classifier.classify(i);
-            out.add(r);
-        }
-        // Newest first: the app that started the ads is usually a recent one.
-        Collections.sort(out, (a, b) -> Long.compare(b.installed, a.installed));
+        PackageManager pm = getPackageManager();
+        for (Scanner.App a : Scanner.scan(pm, admins,
+                Settings.Secure.getString(getContentResolver(), "enabled_accessibility_services"),
+                Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners")))
+            out.add(new Row(a, pm.getApplicationIcon(a.appInfo), kept.contains(a.info.pkg)));
         return out;
     }
 
-    private static String installer(PackageManager pm, String pkg) {
-        try {
-            return Build.VERSION.SDK_INT >= 30
-                    ? pm.getInstallSourceInfo(pkg).getInstallingPackageName()
-                    : pm.getInstallerPackageName(pkg);
-        } catch (PackageManager.NameNotFoundException | IllegalArgumentException e) {
-            return null;
-        }
-    }
-
     private void refresh() {
+        if (remove == null) return;
         shown.clear();
         int flagged = 0;
         for (Row r : all) {
-            if (r.result.flagged()) flagged++;
-            // Selected apps always stay visible, so nothing is removed unseen.
-            if (showAll || r.result.flagged() || selected.contains(r.pkg)) shown.add(r);
+            if (r.flagged()) flagged++;
+            // Without a search, selected apps always stay visible. Every removal is also
+            // confirmed by name, so nothing goes unseen.
+            if (query.isEmpty() ? showAll || r.flagged() || selected.contains(r.pkg)
+                    : r.label.toLowerCase(Locale.ROOT).contains(query) || r.pkg.contains(query))
+                shown.add(r);
         }
-        if (!firstScan) status.setText(flagged == 0
+        if (!all.isEmpty() || !firstScan) status.setText(flagged == 0
                 ? "No suspicious apps found."
                 : flagged + " to check. Untick anything you want to keep.");
         remove.setText(selected.isEmpty() ? "Nothing selected" : "Uninstall " + selected.size());
         remove.setEnabled(!selected.isEmpty());
+        tick.setText(selected.isEmpty() ? "Tick all flagged" : "Untick all");
+        tick.setEnabled(flagged > 0 || !selected.isEmpty());
         adapter.notifyDataSetChanged();
+    }
+
+    /** Ticks flagged apps only, so one tap can never select everything on the phone. */
+    private void tickAll() {
+        if (selected.isEmpty()) {
+            for (Row r : all) if (r.flagged()) selected.add(r.pkg);
+        } else selected.clear();
+        refresh();
+    }
+
+    private void rowMenu(Row r) {
+        new AlertDialog.Builder(this).setTitle(r.label)
+                .setItems(new String[]{r.kept ? "Stop keeping this app" : "Keep: don't flag this app",
+                        "Open app settings"}, (d, which) -> {
+                    if (which == 1) {
+                        open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + r.pkg)));
+                        return;
+                    }
+                    r.kept = !r.kept;
+                    Set<String> keep = new HashSet<>(prefs.getStringSet("keep", new HashSet<>()));
+                    if (r.kept) { keep.add(r.pkg); selected.remove(r.pkg); } else keep.remove(r.pkg);
+                    prefs.edit().putStringSet("keep", keep).apply();
+                    refresh();
+                }).show();
     }
 
     private void startRemoving() {
@@ -221,7 +250,7 @@ public class MainActivity extends Activity {
             scan();
             return;
         }
-        if (current.admin) askDisableAdmin(current);
+        if (current.app.info.admin) askDisableAdmin(current);
         else uninstall(current);
     }
 
@@ -283,6 +312,12 @@ public class MainActivity extends Activity {
         }
     }
 
+    private int textColor() {
+        TypedValue v = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.textColorPrimary, v, true);
+        return getColor(v.resourceId);
+    }
+
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     private final class Adapter extends BaseAdapter {
@@ -304,17 +339,18 @@ public class MainActivity extends Activity {
                         new LinearLayout.LayoutParams(dp(40), dp(40)));
                 TextView t = new TextView(MainActivity.this);
                 t.setPadding(dp(12), 0, 0, 0);
-                t.setTextColor(Color.BLACK);
+                t.setTextColor(textColor());
                 row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
             }
             Row r = shown.get(pos);
             ((CheckBox) row.getChildAt(0)).setChecked(selected.contains(r.pkg));
             ((ImageView) row.getChildAt(1)).setImageDrawable(r.icon);
             StringBuilder s = new StringBuilder(r.label).append("\nInstalled ")
-                    .append(DateFormat.getDateInstance().format(new Date(r.installed)));
-            if (r.result.trusted) s.append("\nWell-known app");
-            else if (r.result.category != null) s.append("\n").append(r.result.category);
-            for (String sign : r.result.signs) s.append("\n• ").append(sign);
+                    .append(DateFormat.getDateInstance().format(new Date(r.app.installed)));
+            if (r.kept) s.append("\nYou chose to keep this app");
+            else if (r.app.result.trusted) s.append("\nWell-known app");
+            else if (r.app.result.category != null) s.append("\n").append(r.app.result.category);
+            for (String sign : r.app.result.signs) s.append("\n• ").append(sign);
             ((TextView) row.getChildAt(2)).setText(s);
             return row;
         }

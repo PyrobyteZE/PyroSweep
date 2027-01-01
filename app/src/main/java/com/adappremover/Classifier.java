@@ -19,6 +19,14 @@ final class Classifier {
     private static final Pattern HASH_NAME =
             Pattern.compile("^[\\s\\p{Z}\\p{C}]*[#\uFF03]");
 
+    /** Nothing but spaces, dots or characters that draw as blank. */
+    private static final Pattern BLANK_NAME =
+            Pattern.compile("^[\\s\\p{Z}\\p{C}.\u2800\u3164\u115F\u1160]*$");
+    private static final Set<String> SYSTEM_NAMES = new HashSet<>(Arrays.asList(
+            "settings", "system", "system update", "system service", "system services",
+            "system ui", "android system", "software update", "google play store",
+            "play store", "google play services", "google services"));
+
     /** Well-known apps, left alone only when an official store installed them. */
     private static final Set<String> KNOWN_GOOD = new HashSet<>(Arrays.asList(
             "com.adobe.reader", "com.adobe.scan.android", "com.foxit.mobile.pdf.lite",
@@ -34,7 +42,7 @@ final class Classifier {
 
     static final class Info {
         String pkg = "", label = "", installer;
-        boolean overlay, hiddenIcon, admin, accessibility;
+        boolean overlay, fullScreen, notifications, hiddenIcon, admin, accessibility;
     }
 
     static final class Result {
@@ -60,8 +68,18 @@ final class Classifier {
         boolean fromStore = i.installer != null && STORES.contains(i.installer);
         r.trusted = fromStore && KNOWN_GOOD.contains(i.pkg);
 
+        boolean blank = BLANK_NAME.matcher(i.label).matches();
+        if (blank) r.category = "Blank name";
+        boolean fake = SYSTEM_NAMES.contains(i.label.trim().toLowerCase(Locale.ROOT))
+                && !i.pkg.startsWith("com.google.") && !i.pkg.startsWith("com.android.");
+        if (fake) r.category = "Pretends to be a system app";
+
+        if (blank) r.signs.add("hides its name");
+        if (fake) r.signs.add("uses a system app's name");
         if (hash) r.signs.add("name starts with #, common for ad apps");
         if (i.overlay) r.signs.add("asks to draw over other apps");
+        if (i.fullScreen) r.signs.add("asks to show full-screen pop-ups");
+        if (i.notifications) r.signs.add("can read your notifications");
         if (i.hiddenIcon) r.signs.add("has no icon in the app list");
         if (i.admin) r.signs.add("is a device admin (blocks uninstall)");
         if (i.accessibility) r.signs.add("can control the screen (accessibility)");
