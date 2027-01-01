@@ -55,6 +55,40 @@ public class ClassifierTest {
         assertNull(Updater.versionFrom("https://github.com/login"));
         assertNull(Updater.versionFrom(null));
     }
+    @Test public void photoRecoveryApps() {
+        for (String n : new String[]{"Photo Recovery", "Recover Deleted Photos", "Picture Retriever",
+                "Photo & Video Recovery", "Deleted Photo Recovery 2026", "File Recovery",
+                "Restore Pictures", "Retrieve my photos", "Undelete Photos"})
+            assertEquals(n, "Photo / file recovery app", check(n, "com.x.y", PLAY, true).category);
+        assertTrue(check("Photo Recovery", "com.x.y", PLAY, true).preselect());
+        assertTrue(check("Gallery Pro", "com.x.photorecovery", PLAY, false).flagged());
+        for (String n : new String[]{"Google Photos", "Photo Album", "Addiction Recovery",
+                "Recovery Tracker", "Photo Restoration", "Gallery", "Restore"})
+            assertFalse(n, check(n, "com.x.y", PLAY, true).flagged());
+        assertFalse(check("DiskDigger photo recovery", "com.defianceds.diskdigger.photo", PLAY, true).flagged());
+    }
+    @Test public void knownAdMalware() {
+        assertEquals(331, KnownBad.size());
+        assertTrue(check("Nice Name", "com.apples.qrcreator", PLAY, false).preselect());
+        assertFalse(check("Nice Name", "com.apples.qrcreator2", PLAY, false).flagged());
+    }
+    @Test public void everydayToolsListedOnlyWithSignsAndNeverTicked() {
+        for (String n : new String[]{"QR Scanner", "Flashlight", "Alarm Clock", "4K Wallpapers", "File Manager"}) {
+            assertFalse(n, check(n, "com.x.y", PLAY, false).flagged());
+            assertTrue(n, check(n, "com.x.y", PLAY, true).flagged());
+            assertFalse(n, check(n, "com.x.y", PLAY, true).preselect());
+        }
+    }
+    @Test public void appThatHidItsIconIsListedNotTicked() {
+        Classifier.Info i = new Classifier.Info();
+        i.label = "Chess"; i.pkg = "com.x.y"; i.installer = PLAY; i.hiddenIcon = i.hidOwnIcon = true;
+        assertTrue(Classifier.classify(i).flagged());
+        assertFalse(Classifier.classify(i).preselect());
+        i.label = "PDF Reader";
+        assertTrue(Classifier.classify(i).preselect());
+        i.maker = true;
+        assertFalse(Classifier.classify(i).flagged());
+    }
     @Test public void ordinaryAppsIgnored() {
         assertFalse(check("WhatsApp", "com.whatsapp", PLAY, true).flagged());
         assertFalse(check("Chess", "org.chess", null, false).flagged());

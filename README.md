@@ -1,8 +1,13 @@
 # PyroSweep
 
 Removes ad-spamming junk apps from Android phones: fake PDF readers, "virus cleaners",
-apps whose names start with `#`, blank names, and apps posing as system apps.
+photo recovery apps, apps whose names start with `#`, blank names, and apps posing as system apps.
 No root. MIT licensed.
+
+Everyday tools that ad apps often pose as (QR scanners, flashlights, wallpapers, alarm clocks
+and so on) are listed only if they also show a strong warning sign, and are never pre-ticked.
+Known "Vapor" ad-fraud apps are matched by ID, using hashes made from
+[Bitdefender's published list](https://github.com/bitdefender/malware-ioc).
 
 Detection goes by app names and warning signs, so check the list before uninstalling.
 

@@ -16,6 +16,26 @@ final class Classifier {
             "virus|malware|cleaner|\\bclean(up|ing)?\\b|booster|\\bjunk\\b|phone master|"
             + "ram boost|battery saver|(mobile|phone) (security|guard|protect)");
 
+    private static final String MEDIA =
+            "(photo|picture|pic|image|video|gallery|album|media|file|data)s?";
+    /** "restoration" is left out: those apps touch up old photos. */
+    private static final String RECOVER =
+            "(recover(y|er|ed|ing)?|retriev(e|er|al|ing)|undelete|restor(e|er|ing))";
+    private static final Pattern PHOTO_RECOVERY = Pattern.compile(
+            "\\b" + MEDIA + "( ?(&|and|,)? ?" + MEDIA + ")* ?" + RECOVER + "\\b"
+            + "|\\b" + RECOVER + " ?(my |all |your )?((deleted|lost|old) ?)?" + MEDIA + "\\b"
+            + "|\\bdeleted ?" + MEDIA + "\\b");
+    /**
+     * Everyday tools that ad apps often pose as. Most are harmless, so they are only listed
+     * when there is also a strong warning sign, and never ticked automatically.
+     */
+    private static final Pattern DISGUISE = Pattern.compile(
+            "\\b(qr ?code|qr|barcode|flash ?light|torch|wallpapers?|volume ?booster|"
+            + "(charging|battery) ?animation|emoji|keyboard|fonts?|launcher|weather|alarm|"
+            + "clock|calendar|notes?|notepad|file ?manager|caller ?id|call ?(screen|recorder)|"
+            + "ringtones?|screen ?(mirror(ing)?|cast)|cast to tv|expenses?|compass|translator|"
+            + "step ?counter|pedometer|(water|drink) ?(reminder|tracker)|health|blood ?pressure|"
+            + "heart ?rate|horoscope|photo ?editor|beauty ?camera|(fast|super) ?messenger)\\b");
     private static final Pattern HASH_NAME =
             Pattern.compile("^[\\s\\p{Z}\\p{C}]*[#\uFF03]");
 
@@ -35,7 +55,8 @@ final class Classifier {
             "org.malwarebytes.antimalware", "com.bitdefender.security",
             "com.bitdefender.antivirus", "com.eset.ems2.gp", "com.kms.free",
             "com.symantec.mobilesecurity", "com.wsandroid.suite", "com.sophos.smsec",
-            "com.avast.android.mobilesecurity", "com.antivirus", "com.lookout"));
+            "com.avast.android.mobilesecurity", "com.antivirus", "com.lookout",
+            "com.defianceds.diskdigger.photo"));
     private static final Set<String> STORES = new HashSet<>(Arrays.asList(
             "com.android.vending", "com.sec.android.app.samsungapps",
             "com.amazon.venezia", "com.huawei.appmarket", "com.xiaomi.mipicks"));
@@ -50,7 +71,7 @@ final class Classifier {
 
     static final class Info {
         String pkg = "", label = "", installer;
-        boolean overlay, fullScreen, notifications, hiddenIcon, admin, accessibility;
+        boolean overlay, fullScreen, notifications, phoneState, maker, hidOwnIcon, hiddenIcon, admin, accessibility;
     }
 
     static final class Result {
@@ -58,8 +79,8 @@ final class Classifier {
         final List<String> signs = new ArrayList<>();
         boolean trusted;
         boolean flagged() { return !trusted && (category != null || hidden); }
-        boolean preselect() { return !trusted && category != null && !signs.isEmpty(); }
-        private boolean hidden;
+        boolean preselect() { return !trusted && !weak && category != null && !signs.isEmpty(); }
+        private boolean hidden, weak; // weak = worth a look, not enough to tick
     }
 
     static Result classify(Info i) {
@@ -67,6 +88,7 @@ final class Classifier {
         String text = (i.label + " " + i.pkg.replace('.', ' ').replace('_', ' '))
                 .toLowerCase(Locale.ROOT);
         if (CLEANER.matcher(text).find()) r.category = "Virus scanner / cleaner";
+        else if (PHOTO_RECOVERY.matcher(text).find()) r.category = "Photo / file recovery app";
         else if (PDF.matcher(text).find()) r.category = "PDF / document app";
 
         // Ad apps often use a leading # (or full-width #), sometimes after invisible characters.
@@ -74,7 +96,22 @@ final class Classifier {
         if (hash && r.category == null) r.category = "Name starts with #";
 
         boolean fromStore = i.installer != null && STORES.contains(i.installer);
-        r.trusted = fromStore && KNOWN_GOOD.contains(i.pkg);
+        r.trusted = i.maker || fromStore && KNOWN_GOOD.contains(i.pkg);
+
+        if (r.category == null && (i.overlay || i.hiddenIcon || i.admin || i.accessibility)
+                && DISGUISE.matcher(text).find()) {
+            r.category = "Everyday tool with warning signs";
+            r.weak = true;
+        }
+        if (r.category == null && i.hidOwnIcon) {
+            r.category = "Hides its icon";
+            r.weak = true;
+        }
+        if (KnownBad.contains(i.pkg)) {
+            r.category = "Known ad malware";
+            r.weak = r.trusted = false;
+            r.signs.add("on Bitdefender's list of ad-fraud apps");
+        }
 
         boolean blank = BLANK_NAME.matcher(i.label).matches();
         if (blank) r.category = "Blank name";
@@ -88,7 +125,9 @@ final class Classifier {
         if (i.overlay) r.signs.add("asks to draw over other apps");
         if (i.fullScreen) r.signs.add("asks to show full-screen pop-ups");
         if (i.notifications) r.signs.add("can read your notifications");
-        if (i.hiddenIcon) r.signs.add("has no icon in the app list");
+        if (i.overlay && i.phoneState) r.signs.add("could show ads after phone calls");
+        if (i.hidOwnIcon) r.signs.add("has turned off its own icon");
+        else if (i.hiddenIcon) r.signs.add("has no icon in the app list");
         if (i.admin) r.signs.add("is a device admin (blocks uninstall)");
         if (i.accessibility) r.signs.add("can control the screen (accessibility)");
         if (!fromStore) r.signs.add("not installed from an app store");

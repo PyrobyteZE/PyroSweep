@@ -32,10 +32,9 @@ final class Scanner {
     static List<App> scan(PackageManager pm, Set<String> admins, String accessibility,
             String notificationListeners) {
         Set<String> access = packages(accessibility), listeners = packages(notificationListeners);
-        Set<String> launchable = new HashSet<>();
-        for (ResolveInfo ri : pm.queryIntentActivities(
-                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0))
-            launchable.add(ri.activityInfo.packageName);
+        Set<String> launchable = launchable(pm, 0);
+        // Also counts icons that are switched off, to spot apps that hid their own.
+        Set<String> hasIcon = launchable(pm, PackageManager.GET_DISABLED_COMPONENTS);
 
         List<PackageInfo> installed = pm.getInstalledPackages(
                 PackageManager.GET_PERMISSIONS | PackageManager.GET_SIGNATURES);
@@ -62,6 +61,8 @@ final class Scanner {
             i.fullScreen = perms.contains("android.permission.USE_FULL_SCREEN_INTENT");
             i.notifications = listeners.contains(i.pkg);
             i.hiddenIcon = !launchable.contains(i.pkg);
+            i.hidOwnIcon = i.hiddenIcon && hasIcon.contains(i.pkg) && ai.enabled;
+            i.phoneState = perms.contains("android.permission.READ_PHONE_STATE");
             i.admin = admins.contains(i.pkg);
             i.accessibility = access.contains(i.pkg);
             App a = new App();
@@ -71,11 +72,20 @@ final class Scanner {
             a.maker = Classifier.hasMakerName(i.pkg) && p.signatures != null
                     && p.signatures.length > 0
                     && makerKeys.containsAll(Arrays.asList(p.signatures));
+            i.maker = a.maker;
             a.result = Classifier.classify(i);
             out.add(a);
         }
         // Newest first: the app that started the ads is usually a recent one.
         Collections.sort(out, (a, b) -> Long.compare(b.installed, a.installed));
+        return out;
+    }
+
+    private static Set<String> launchable(PackageManager pm, int flags) {
+        Set<String> out = new HashSet<>();
+        for (ResolveInfo ri : pm.queryIntentActivities(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), flags))
+            out.add(ri.activityInfo.packageName);
         return out;
     }
 
