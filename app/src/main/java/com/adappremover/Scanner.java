@@ -1,11 +1,13 @@
 package com.adappremover;
 
+import android.annotation.SuppressLint;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.pm.Signature;
 import android.os.Build;
 
 import java.util.ArrayList;
@@ -22,8 +24,11 @@ final class Scanner {
         Classifier.Result result;
         ApplicationInfo appInfo;
         long installed;
+        boolean maker; // really from Samsung, Google or another phone maker
     }
 
+    @SuppressLint("PackageManagerGetSignatures") // only compared with other apps on the phone
+    @SuppressWarnings("deprecation")
     static List<App> scan(PackageManager pm, Set<String> admins, String accessibility,
             String notificationListeners) {
         Set<String> access = packages(accessibility), listeners = packages(notificationListeners);
@@ -32,8 +37,18 @@ final class Scanner {
                 new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0))
             launchable.add(ri.activityInfo.packageName);
 
+        List<PackageInfo> installed = pm.getInstalledPackages(
+                PackageManager.GET_PERMISSIONS | PackageManager.GET_SIGNATURES);
+        // Keys that signed the maker's own built-in apps on this phone.
+        Set<Signature> makerKeys = new HashSet<>();
+        for (PackageInfo p : installed)
+            if (p.applicationInfo != null && p.signatures != null
+                    && (p.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0
+                    && Classifier.hasMakerName(p.packageName))
+                makerKeys.addAll(Arrays.asList(p.signatures));
+
         List<App> out = new ArrayList<>();
-        for (PackageInfo p : pm.getInstalledPackages(PackageManager.GET_PERMISSIONS)) {
+        for (PackageInfo p : installed) {
             ApplicationInfo ai = p.applicationInfo;
             if (ai == null || (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0
                     || p.packageName.equals("com.adappremover")) continue;
@@ -53,6 +68,9 @@ final class Scanner {
             a.info = i;
             a.appInfo = ai;
             a.installed = p.firstInstallTime;
+            a.maker = Classifier.hasMakerName(i.pkg) && p.signatures != null
+                    && p.signatures.length > 0
+                    && makerKeys.containsAll(Arrays.asList(p.signatures));
             a.result = Classifier.classify(i);
             out.add(a);
         }

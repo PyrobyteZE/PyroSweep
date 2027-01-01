@@ -31,6 +31,7 @@ public final class UsbScan {
                     run("settings", "get", "secure", "enabled_notification_listeners"))) {
                 out.put(new JSONObject().put("pkg", a.info.pkg).put("label", a.info.label)
                         .put("installed", a.installed).put("admin", a.info.admin)
+                        .put("maker", a.maker)
                         .put("category", a.result.category).put("trusted", a.result.trusted)
                         .put("flagged", a.result.flagged()).put("tick", a.result.preselect())
                         .put("signs", new JSONArray(a.result.signs)));

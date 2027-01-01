@@ -40,6 +40,14 @@ final class Classifier {
             "com.android.vending", "com.sec.android.app.samsungapps",
             "com.amazon.venezia", "com.huawei.appmarket", "com.xiaomi.mipicks"));
 
+    private static final Pattern MAKER = Pattern.compile("^(com\\.(samsung|sec|google|android|"
+            + "motorola|lge|huawei|hihonor|xiaomi|miui|mi|oneplus|oplus|coloros|heytap|oppo|realme|"
+            + "vivo|bbk|sonymobile|sonyericsson|htc|asus|lenovo|tcl|tct|zte|nothing|hmdglobal|"
+            + "transsion|amazon)|android|org\\.codeaurora|com\\.qualcomm|com\\.mediatek)(\\..*)?$");
+
+    /** Named like a phone maker's app. Names can be faked, so Scanner checks the signature too. */
+    static boolean hasMakerName(String pkg) { return MAKER.matcher(pkg).matches(); }
+
     static final class Info {
         String pkg = "", label = "", installer;
         boolean overlay, fullScreen, notifications, hiddenIcon, admin, accessibility;

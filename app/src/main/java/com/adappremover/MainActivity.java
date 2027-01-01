@@ -28,6 +28,7 @@ import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.IOException;
 import java.text.DateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -64,7 +65,7 @@ public class MainActivity extends Activity {
     private boolean showAll, firstScan = true;
     private int scanId;
     private TextView status;
-    private Button remove, tick;
+    private Button remove, tick, update;
     private final Adapter adapter = new Adapter();
 
     @Override protected void onCreate(Bundle state) {
@@ -90,8 +91,14 @@ public class MainActivity extends Activity {
         status.setPadding(dp(16), dp(4), dp(16), dp(4));
         root.addView(status);
 
+        update = new Button(this);
+        update.setVisibility(View.GONE);
+        LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(-1, dp(52));
+        up.setMargins(dp(12), dp(4), dp(12), dp(4));
+        root.addView(update, up);
+
         CheckBox toggle = new CheckBox(this);
-        toggle.setText("Show every app I installed");
+        toggle.setText("List all non-system apps");
         toggle.setOnCheckedChangeListener((b, on) -> { showAll = on; refresh(); });
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, dp(48));
         tp.leftMargin = dp(12);
@@ -139,6 +146,7 @@ public class MainActivity extends Activity {
         bp.setMargins(dp(12), dp(8), dp(12), dp(8));
         root.addView(remove, bp);
         setContentView(root);
+        checkForUpdate();
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -191,16 +199,20 @@ public class MainActivity extends Activity {
     private void refresh() {
         if (remove == null) return;
         shown.clear();
-        int flagged = 0;
+        int flagged = 0, others = 0, makers = 0;
         for (Row r : all) {
             if (r.flagged()) flagged++;
+            if (r.app.maker) makers++; else others++;
             // Without a search, selected apps always stay visible. Every removal is also
             // confirmed by name, so nothing goes unseen.
-            if (query.isEmpty() ? showAll || r.flagged() || selected.contains(r.pkg)
+            if (query.isEmpty() ? showAll && !r.app.maker || r.flagged() || selected.contains(r.pkg)
                     : r.label.toLowerCase(Locale.ROOT).contains(query) || r.pkg.contains(query))
                 shown.add(r);
         }
-        if (!all.isEmpty() || !firstScan) status.setText(flagged == 0
+        if (showAll) status.setText(others + " non-system apps, " + flagged + " flagged."
+                + (makers == 0 ? "" : " " + makers
+                + " from Samsung, Google or another phone maker hidden; search to find them."));
+        else if (!all.isEmpty() || !firstScan) status.setText(flagged == 0
                 ? "No suspicious apps found."
                 : flagged + " to check. Untick anything you want to keep.");
         remove.setText(selected.isEmpty() ? "Nothing selected" : "Uninstall " + selected.size());
@@ -233,6 +245,42 @@ public class MainActivity extends Activity {
                     prefs.edit().putStringSet("keep", keep).apply();
                     refresh();
                 }).show();
+    }
+
+    private void checkForUpdate() {
+        new Thread(() -> {
+            try {
+                String current = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                String newer = Updater.check(current);
+                if (newer != null) runOnUiThread(() -> offerUpdate(newer));
+            } catch (IOException | RuntimeException | PackageManager.NameNotFoundException e) {
+                // Offline or GitHub unreachable: everything else works without it.
+            }
+        }).start();
+    }
+
+    private void offerUpdate(String version) {
+        update.setText("Update to " + version);
+        update.setEnabled(true);
+        update.setVisibility(View.VISIBLE);
+        update.setOnClickListener(v -> {
+            update.setEnabled(false);
+            update.setText("Downloading " + version + "…");
+            new Thread(() -> {
+                String error = null;
+                try {
+                    Updater.install(getApplicationContext(), version);
+                } catch (IOException | RuntimeException e) {
+                    error = "Update failed: " + e.getMessage();
+                }
+                String message = error;
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    if (message != null) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                    offerUpdate(version); // can be tapped again if cancelled
+                });
+            }).start();
+        });
     }
 
     private void startRemoving() {

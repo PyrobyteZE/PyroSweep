@@ -16,7 +16,8 @@ releases page in the same folder as `pyrosweep.py`.
 1. On the phone: Settings > About phone > tap **Build number** 7 times, then
    Settings > Developer options > turn on **USB debugging**
 2. Plug it in and tap **Allow** on the phone
-3. Run `./pyrosweep.py` (or `./pyrosweep.py --list` to only look)
+3. Run `./pyrosweep.py` (`--list` only shows flagged apps, `--apps` only
+   lists all non-system apps)
 4. When finished, turn USB debugging off again
 
 Device admin apps must be turned off in Settings first; the tool tells you when.
@@ -24,8 +25,12 @@ Device admin apps must be turned off in Settings first; the tool tells you when.
 ## Phone app: without a computer
 
 Install `PyroSweep.apk` (Android 6.0 and newer). It finds the same apps, but Android asks
-about each uninstall. It has search, tick/untick all, dark mode, and a keep list
-(long-press an app). No internet permission, no ads, no third-party libraries.
+about each uninstall. It has search, tick/untick all, dark mode, a keep list
+(long-press an app), and a list of all non-system apps, which leaves out apps really
+made by Samsung, Google or another phone maker (checked by signature, not just name). No ads, no third-party libraries.
+
+It checks this repo's releases when opened and offers an **Update** button if there is a
+newer one. That is its only use of the internet; nothing about the phone is sent.
 
 ## Build
 

@@ -70,19 +70,25 @@ def show(apps, ticked):
 def choose(every):
     """Returns the apps to remove, or an empty list."""
     ticked = {a["pkg"] for a in every if a["tick"]}
-    everything = False
+    everything = makers = False
+    hidden = sum(a["maker"] and not a["flagged"] for a in every)
     while True:
-        apps = [a for a in every if everything or a["flagged"] or a["pkg"] in ticked]
+        apps = [a for a in every if everything and (makers or not a["maker"])
+                or a["flagged"] or a["pkg"] in ticked]
         show(apps, ticked)
         if not apps:
             print("\nNo suspicious apps found.")
-        print(f"\n{len(ticked)} ticked. Numbers = tick/untick, a = show all apps, "
+        if everything and hidden and not makers:
+            print(f"\n{hidden} from Samsung, Google or another phone maker hidden. m = show them")
+        print(f"\n{len(ticked)} ticked. Numbers = tick/untick, a = all non-system apps on/off, "
               "r = remove ticked, q = quit")
         cmd = input("> ").strip().lower()
         if cmd == "q":
             return []
         if cmd == "a":
-            everything = not everything
+            everything, makers = not everything, False
+        elif cmd == "m":
+            everything = makers = True
         elif cmd == "r":
             picked = [a for a in every if a["pkg"] in ticked]
             if not picked:
@@ -103,6 +109,7 @@ def main():
     ap = argparse.ArgumentParser(description="Remove ad-spamming apps from a phone over USB.")
     ap.add_argument("-s", metavar="SERIAL", help="which phone, if several are plugged in")
     ap.add_argument("--list", action="store_true", help="only show what was found")
+    ap.add_argument("--apps", action="store_true", help="only list all non-system apps")
     args = ap.parse_args()
     if not shutil.which("adb"):
         sys.exit("adb is missing. Install Android platform-tools first.")
@@ -113,8 +120,8 @@ def main():
         sys.exit("Could not copy the scanner to the phone: " + clean(out))
     try:
         every = scan(serial)
-        if args.list:
-            show([a for a in every if a["flagged"]], {a["pkg"] for a in every if a["tick"]})
+        if args.list or args.apps:
+            show([a for a in every if a["flagged"] or args.apps and not a["maker"]], {a["pkg"] for a in every if a["tick"]})
             return
         picked = choose(every)
         if not picked:

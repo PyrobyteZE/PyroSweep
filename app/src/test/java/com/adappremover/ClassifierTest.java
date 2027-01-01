@@ -37,6 +37,24 @@ public class ClassifierTest {
         assertFalse(check("Google Play services", "com.google.android.gms", PLAY, false).flagged());
         assertFalse(check("X", "com.x.y", PLAY, false).flagged());
     }
+    @Test public void makerNames() {
+        for (String p : new String[]{"com.samsung.android.app.notes", "com.sec.android.app.sbrowser",
+                "com.google.android.apps.maps", "com.miui.gallery"})
+            assertTrue(p, Classifier.hasMakerName(p));
+        for (String p : new String[]{"com.whatsapp", "com.samsungfake.cleaner", "com.secure.vpn",
+                "com.mint.game", "org.chess"})
+            assertFalse(p, Classifier.hasMakerName(p));
+    }
+    @Test public void updateVersions() {
+        assertTrue(Updater.isNewer("1.10", "1.9"));
+        assertTrue(Updater.isNewer("2", "1.9.9"));
+        assertFalse(Updater.isNewer("1.3", "1.3.0"));
+        assertFalse(Updater.isNewer("1.2", "1.3"));
+        assertEquals("1.4", Updater.versionFrom("https://github.com/a/b/releases/tag/v1.4"));
+        assertNull(Updater.versionFrom("https://github.com/a/b/releases/tag/v1.4/../x"));
+        assertNull(Updater.versionFrom("https://github.com/login"));
+        assertNull(Updater.versionFrom(null));
+    }
     @Test public void ordinaryAppsIgnored() {
         assertFalse(check("WhatsApp", "com.whatsapp", PLAY, true).flagged());
         assertFalse(check("Chess", "org.chess", null, false).flagged());
