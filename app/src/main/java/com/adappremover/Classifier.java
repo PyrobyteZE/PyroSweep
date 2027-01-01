@@ -1,0 +1,75 @@
+package com.adappremover;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/** Decides which apps to flag. No Android imports, so it can be unit tested. */
+final class Classifier {
+    private static final Pattern PDF =
+            Pattern.compile("pdf|(document|docs?|docx) ?(reader|viewer|scanner)");
+    private static final Pattern CLEANER = Pattern.compile(
+            "virus|malware|cleaner|\\bclean(up|ing)?\\b|booster|\\bjunk\\b|phone master|"
+            + "ram boost|battery saver|(mobile|phone) (security|guard|protect)");
+
+    private static final Pattern HASH_NAME =
+            Pattern.compile("^[\\s\\p{Z}\\p{C}]*[#\uFF03]");
+
+    /** Well-known apps, left alone only when an official store installed them. */
+    private static final Set<String> KNOWN_GOOD = new HashSet<>(Arrays.asList(
+            "com.adobe.reader", "com.adobe.scan.android", "com.foxit.mobile.pdf.lite",
+            "com.microsoft.office.officehubrow", "com.microsoft.scmx",
+            "com.google.android.apps.pdfviewer", "com.google.android.apps.nbu.files",
+            "org.malwarebytes.antimalware", "com.bitdefender.security",
+            "com.bitdefender.antivirus", "com.eset.ems2.gp", "com.kms.free",
+            "com.symantec.mobilesecurity", "com.wsandroid.suite", "com.sophos.smsec",
+            "com.avast.android.mobilesecurity", "com.antivirus", "com.lookout"));
+    private static final Set<String> STORES = new HashSet<>(Arrays.asList(
+            "com.android.vending", "com.sec.android.app.samsungapps",
+            "com.amazon.venezia", "com.huawei.appmarket", "com.xiaomi.mipicks"));
+
+    static final class Info {
+        String pkg = "", label = "", installer;
+        boolean overlay, hiddenIcon, admin, accessibility;
+    }
+
+    static final class Result {
+        String category;                       // null = not a suspicious kind of app
+        final List<String> signs = new ArrayList<>();
+        boolean trusted;
+        boolean flagged() { return !trusted && (category != null || hidden); }
+        boolean preselect() { return !trusted && category != null && !signs.isEmpty(); }
+        private boolean hidden;
+    }
+
+    static Result classify(Info i) {
+        Result r = new Result();
+        String text = (i.label + " " + i.pkg.replace('.', ' ').replace('_', ' '))
+                .toLowerCase(Locale.ROOT);
+        if (CLEANER.matcher(text).find()) r.category = "Virus scanner / cleaner";
+        else if (PDF.matcher(text).find()) r.category = "PDF / document app";
+
+        // Ad apps often use a leading # (or full-width #), sometimes after invisible characters.
+        boolean hash = HASH_NAME.matcher(i.label).find();
+        if (hash && r.category == null) r.category = "Name starts with #";
+
+        boolean fromStore = i.installer != null && STORES.contains(i.installer);
+        r.trusted = fromStore && KNOWN_GOOD.contains(i.pkg);
+
+        if (hash) r.signs.add("name starts with #, common for ad apps");
+        if (i.overlay) r.signs.add("asks to draw over other apps");
+        if (i.hiddenIcon) r.signs.add("has no icon in the app list");
+        if (i.admin) r.signs.add("is a device admin (blocks uninstall)");
+        if (i.accessibility) r.signs.add("can control the screen (accessibility)");
+        if (!fromStore) r.signs.add("not installed from an app store");
+        // Odd enough to show even when the name looks innocent.
+        r.hidden = i.hiddenIcon && i.overlay && !fromStore;
+        return r;
+    }
+
+    private Classifier() {}
+}
